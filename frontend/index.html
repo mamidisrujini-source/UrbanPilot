@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UrbanPilot — AI City Planner</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+:root{
+  --bg:#030308;--s1:#07070f;--s2:#0d0d1a;--s3:#12121f;
+  --b1:rgba(255,255,255,0.06);--b2:rgba(255,255,255,0.1);
+  --primary:#7c3aed;--pglow:rgba(124,58,237,0.3);
+  --accent:#06d6a0;--accent2:#38bdf8;
+  --gold:#fbbf24;--red:#f87171;--green:#4ade80;
+  --text:#f0eeff;--t2:#a09cbb;--t3:#5a5675;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;display:flex;flex-direction:column;}
+
+/* NAV */
+nav{height:50px;background:var(--s1);border-bottom:1px solid var(--b1);display:flex;align-items:center;justify-content:space-between;padding:0 18px;flex-shrink:0;}
+.logo{display:flex;align-items:center;gap:10px;}
+.logo-icon{width:30px;height:30px;background:linear-gradient(135deg,var(--primary),var(--accent));border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;}
+.logo-name{font-size:16px;font-weight:800;}
+.logo-name span{background:linear-gradient(90deg,#a78bfa,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+.nav-tags{display:flex;gap:6px;}
+.tag{font-size:10px;font-family:monospace;color:var(--t3);background:var(--s2);border:1px solid var(--b1);border-radius:100px;padding:2px 9px;}
+.tag.live{color:var(--accent);border-color:rgba(6,214,160,0.3);}
+
+/* LAYOUT */
+.app{display:flex;flex:1;overflow:hidden;}
+.panel{width:330px;min-width:330px;background:var(--s1);border-right:1px solid var(--b1);display:flex;flex-direction:column;overflow:hidden;}
+.map-wrap{flex:1;position:relative;}
+
+/* PANEL SECTIONS */
+.ps{border-bottom:1px solid var(--b1);padding:12px 14px;}
+.ps-title{font-size:10px;font-family:monospace;color:var(--t3);letter-spacing:1px;margin-bottom:8px;}
+
+/* CLICK HINT */
+.click-hint{background:linear-gradient(135deg,rgba(6,214,160,0.08),rgba(124,58,237,0.05));border:1px solid rgba(6,214,160,0.2);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--accent);display:flex;align-items:center;gap:8px;}
+.click-hint .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1.5s infinite;}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.5;transform:scale(1.3);}}
+.coord-display{display:flex;gap:6px;margin-top:8px;}
+.coord-box{flex:1;background:var(--s2);border:1px solid var(--b1);border-radius:7px;padding:6px 10px;font-size:11px;font-family:monospace;color:var(--accent2);}
+
+/* INPUTS */
+.input-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
+.field label{display:block;font-size:10px;color:var(--t3);font-family:monospace;margin-bottom:3px;}
+.field input,.field select{width:100%;background:var(--s2);border:1px solid var(--b2);border-radius:7px;padding:7px 9px;color:var(--text);font-size:12px;outline:none;transition:border-color 0.2s;}
+.field input:focus,.field select:focus{border-color:var(--primary);}
+.field select option{background:var(--s2);}
+
+.run-btn{width:100%;margin-top:10px;padding:11px;background:linear-gradient(135deg,var(--primary),#5b21b6);border:none;border-radius:9px;color:#fff;font-weight:700;font-size:13px;cursor:pointer;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:8px;}
+.run-btn:hover{transform:translateY(-1px);box-shadow:0 8px 24px var(--pglow);}
+.run-btn:disabled{opacity:0.5;cursor:not-allowed;transform:none;box-shadow:none;}
+
+/* PROGRESS */
+.prog-wrap{padding:10px 14px;border-bottom:1px solid var(--b1);}
+.prog-top{display:flex;justify-content:space-between;font-size:10px;color:var(--t3);font-family:monospace;margin-bottom:5px;}
+.prog-bar{height:3px;background:var(--s3);border-radius:2px;overflow:hidden;}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--primary),var(--accent));border-radius:2px;transition:width 0.6s cubic-bezier(0.4,0,0.2,1);width:0%;}
+
+/* AGENT PIPELINE */
+.pipeline{flex:1;overflow-y:auto;padding:10px 14px;}
+.agent-row{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;border:1px solid transparent;margin-bottom:5px;transition:all 0.3s;position:relative;overflow:hidden;cursor:default;}
+.agent-row.active{border-color:rgba(251,191,36,0.4);background:rgba(251,191,36,0.05);}
+.agent-row.active::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.03),transparent);animation:shimmer 1.2s infinite;}
+@keyframes shimmer{0%{transform:translateX(-100%);}100%{transform:translateX(100%);}}
+.agent-row.done{border-color:rgba(74,222,128,0.2);background:rgba(74,222,128,0.03);}
+.agent-row.revision{border-color:rgba(248,113,113,0.3);background:rgba(248,113,113,0.05);}
+.a-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;border:1px solid var(--b1);}
+.a-info{flex:1;min-width:0;}
+.a-name{font-size:12px;font-weight:600;}
+.a-sub{font-size:10px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.a-badge{font-size:9px;font-family:monospace;padding:2px 7px;border-radius:100px;border:1px solid var(--b1);color:var(--t3);flex-shrink:0;}
+.a-badge.run{color:var(--gold);border-color:rgba(251,191,36,0.4);animation:pulse 1s infinite;}
+.a-badge.ok{color:var(--green);border-color:rgba(74,222,128,0.4);}
+.a-badge.rev{color:var(--red);border-color:rgba(248,113,113,0.4);}
+
+/* MAP */
+#map{width:100%;height:100%;}
+.map-controls{position:absolute;top:12px;right:12px;z-index:1000;display:flex;flex-direction:column;gap:5px;}
+.mc-btn{background:rgba(7,7,15,0.9);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:6px 12px;color:var(--t2);font-size:11px;cursor:pointer;backdrop-filter:blur(12px);transition:all 0.2s;white-space:nowrap;}
+.mc-btn:hover{border-color:var(--primary);color:var(--text);}
+.mc-btn.on{border-color:var(--primary);color:#a78bfa;}
+
+/* CITY INFO CARD */
+.city-card{position:absolute;bottom:12px;left:12px;z-index:1000;background:rgba(7,7,15,0.92);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:12px 16px;backdrop-filter:blur(12px);min-width:220px;display:none;}
+.city-card-title{font-size:10px;color:var(--t3);font-family:monospace;margin-bottom:8px;}
+.city-stat{display:flex;justify-content:space-between;font-size:11px;padding:2px 0;border-bottom:1px solid var(--b1);}
+.city-stat-v{color:var(--primary);font-weight:600;}
+
+/* LEGEND */
+.legend{position:absolute;bottom:12px;right:12px;z-index:1000;background:rgba(7,7,15,0.92);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:10px 13px;backdrop-filter:blur(12px);display:none;}
+.leg-row{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--t2);margin-bottom:3px;}
+.leg-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+.leg-line{width:20px;height:3px;border-radius:2px;flex-shrink:0;}
+
+/* STEP OVERLAY — shows current build step */
+.step-overlay{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1001;background:rgba(7,7,15,0.92);border:1px solid rgba(124,58,237,0.4);border-radius:100px;padding:6px 18px;backdrop-filter:blur(12px);font-size:12px;color:var(--primary);font-family:monospace;display:none;white-space:nowrap;}
+
+/* LOG */
+.log-wrap{padding:8px 14px;border-top:1px solid var(--b1);max-height:110px;overflow-y:auto;flex-shrink:0;}
+.log-title{font-size:10px;color:var(--t3);font-family:monospace;margin-bottom:5px;}
+.log-line{font-size:10px;font-family:monospace;padding:1px 0;color:var(--t2);}
+.log-line.info{color:var(--accent2);}
+.log-line.ok{color:var(--green);}
+.log-line.loop{color:var(--gold);}
+.log-line.err{color:var(--red);}
+
+/* SCROLLBAR */
+::-webkit-scrollbar{width:3px;}
+::-webkit-scrollbar-thumb{background:var(--s3);border-radius:2px;}
+
+/* RESULTS POPUP */
+.result-popup{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2000;background:var(--s1);border:1px solid rgba(124,58,237,0.3);border-radius:16px;padding:20px 24px;width:420px;max-height:70vh;overflow-y:auto;display:none;box-shadow:0 20px 60px rgba(0,0,0,0.6);}
+.result-popup h2{font-size:16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;}
+.close-btn{background:none;border:none;color:var(--t3);cursor:pointer;font-size:18px;}
+.r-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;}
+.r-kpi{background:var(--s2);border:1px solid var(--b1);border-radius:9px;padding:9px 12px;}
+.r-kpi-l{font-size:10px;color:var(--t3);}
+.r-kpi-v{font-size:14px;font-weight:700;color:var(--primary);margin-top:2px;}
+.r-section{margin-bottom:12px;}
+.r-section h4{font-size:11px;color:var(--t3);font-family:monospace;margin-bottom:6px;border-left:2px solid var(--primary);padding-left:8px;}
+.r-item{font-size:11px;color:var(--t2);padding:3px 0;border-bottom:1px solid var(--b1);}
+.r-item::before{content:"↳ ";color:var(--t3);}
+.pitch{background:linear-gradient(135deg,rgba(124,58,237,0.1),rgba(6,214,160,0.05));border:1px solid rgba(124,58,237,0.2);border-radius:9px;padding:11px;font-size:12px;font-style:italic;color:var(--t2);line-height:1.7;}
+.feedback-banner{background:rgba(248,113,113,0.08);border:1px solid rgba(248,113,113,0.3);border-radius:8px;padding:9px 12px;font-size:11px;color:var(--red);margin-bottom:10px;display:none;}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="logo">
+    <div class="logo-icon">🏙️</div>
+    <div class="logo-name">Urban<span>Pilot</span></div>
+  </div>
+  <div class="nav-tags">
+    <span class="tag">6 AI AGENTS</span>
+    <span class="tag">RAG MEMORY</span>
+    <span class="tag">EMPTY LAND PLANNER</span>
+    <span class="tag live" id="status">● READY</span>
+  </div>
+</nav>
+
+<div class="app">
+<!-- LEFT PANEL -->
+<div class="panel">
+
+  <!-- CLICK TO SET LOCATION -->
+  <div class="ps">
+    <div class="ps-title">STEP 1 — SELECT EMPTY LAND</div>
+    <div class="click-hint">
+      <span class="dot"></span>
+      <span>Click anywhere on the map to set your city center on empty land</span>
+    </div>
+    <div class="coord-display">
+      <div class="coord-box" id="disp-lat">Lat: —</div>
+      <div class="coord-box" id="disp-lng">Lng: —</div>
+    </div>
+  </div>
+
+  <!-- PARAMETERS -->
+  <div class="ps">
+    <div class="ps-title">STEP 2 — CITY PARAMETERS</div>
+    <div class="input-grid">
+      <div class="field"><label>POPULATION</label><input type="number" id="inp-pop" value="2000000"/></div>
+      <div class="field"><label>BUDGET ₹ CR</label><input type="number" id="inp-bud" value="850"/></div>
+      <div class="field"><label>AREA (sqkm)</label><input type="number" id="inp-area" value="428"/></div>
+      <div class="field"><label>PRIORITY</label>
+        <select id="inp-pri">
+          <option value="traffic">Traffic First</option>
+          <option value="environment">Environment First</option>
+          <option value="cost">Cost First</option>
+        </select>
+      </div>
+    </div>
+    <button class="run-btn" id="run-btn" onclick="run()">
+      <span>🚀</span><span id="run-txt">Build City from Scratch</span>
+    </button>
+  </div>
+
+  <!-- PROGRESS -->
+  <div class="prog-wrap">
+    <div class="prog-top">
+      <span id="prog-lbl">Waiting for location click...</span>
+      <span id="prog-pct">0%</span>
+    </div>
+    <div class="prog-bar"><div class="prog-fill" id="prog-fill"></div></div>
+  </div>
+
+  <!-- AGENTS -->
+  <div class="pipeline" id="pipeline">
+    <div class="ps-title" style="margin-bottom:8px;">STEP 3 — AGENT EXECUTION</div>
+
+    <div class="agent-row" id="ar-data">
+      <div class="a-icon" style="background:rgba(56,189,248,0.1);">📊</div>
+      <div class="a-info"><div class="a-name">Data Analyst</div><div class="a-sub" id="as-data">Analyzes land + city needs</div></div>
+      <span class="a-badge" id="ab-data">WAIT</span>
+    </div>
+
+    <div class="agent-row" id="ar-planning">
+      <div class="a-icon" style="background:rgba(167,139,250,0.1);">🏗️</div>
+      <div class="a-info"><div class="a-name">Planning Agent</div><div class="a-sub" id="as-planning">Designs zones from scratch</div></div>
+      <span class="a-badge" id="ab-planning">WAIT</span>
+    </div>
+
+    <div class="agent-row" id="ar-traffic">
+      <div class="a-icon" style="background:rgba(251,191,36,0.1);">🚦</div>
+      <div class="a-info"><div class="a-name">Traffic Agent</div><div class="a-sub" id="as-traffic">Plans roads from scratch</div></div>
+      <span class="a-badge" id="ab-traffic">WAIT</span>
+    </div>
+
+    <div class="agent-row" id="ar-environment">
+      <div class="a-icon" style="background:rgba(74,222,128,0.1);">🌱</div>
+      <div class="a-info"><div class="a-name">Environment Agent</div><div class="a-sub" id="as-environment">Parks + green corridors</div></div>
+      <span class="a-badge" id="ab-environment">WAIT</span>
+    </div>
+
+    <div class="agent-row" id="ar-budget">
+      <div class="a-icon" style="background:rgba(251,146,60,0.1);">💰</div>
+      <div class="a-info"><div class="a-name">Budget Agent</div><div class="a-sub" id="as-budget">Cost check + feedback loop</div></div>
+      <span class="a-badge" id="ab-budget">WAIT</span>
+    </div>
+
+    <div class="agent-row" id="ar-decision">
+      <div class="a-icon" style="background:rgba(244,114,182,0.1);">⚖️</div>
+      <div class="a-info"><div class="a-name">Decision Agent</div><div class="a-sub" id="as-decision">Final city synthesis</div></div>
+      <span class="a-badge" id="ab-decision">WAIT</span>
+    </div>
+  </div>
+
+  <!-- LOGS -->
+  <div class="log-wrap">
+    <div class="log-title">CONTROLLER LOGS</div>
+    <div id="logs"></div>
+  </div>
+
+</div>
+
+<!-- MAP -->
+<div class="map-wrap">
+  <div id="map"></div>
+
+  <!-- Step overlay -->
+  <div class="step-overlay" id="step-overlay">Initializing...</div>
+
+  <!-- Controls -->
+  <div class="map-controls">
+    <button class="mc-btn on" id="btn-zones"    onclick="toggleLayer('zones')">🗺️ Zones</button>
+    <button class="mc-btn on" id="btn-buildings" onclick="toggleLayer('buildings')">🏥 Buildings</button>
+    <button class="mc-btn on" id="btn-roads"    onclick="toggleLayer('roads')">🚦 Roads</button>
+    <button class="mc-btn"    onclick="clearCity()">🗑️ Clear</button>
+    <button class="mc-btn"    onclick="showResults()">📊 Results</button>
+  </div>
+
+  <!-- City info card -->
+  <div class="city-card" id="city-card">
+    <div class="city-card-title">CITY OVERVIEW</div>
+    <div class="city-stat"><span>Population</span><span class="city-stat-v" id="cs-pop">—</span></div>
+    <div class="city-stat"><span>Area</span><span class="city-stat-v" id="cs-area">—</span></div>
+    <div class="city-stat"><span>Budget</span><span class="city-stat-v" id="cs-bud">—</span></div>
+    <div class="city-stat"><span>Zones</span><span class="city-stat-v" id="cs-zones">—</span></div>
+    <div class="city-stat"><span>Buildings</span><span class="city-stat-v" id="cs-bldg">—</span></div>
+    <div class="city-stat"><span>Savings/yr</span><span class="city-stat-v" id="cs-sav">—</span></div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend" id="legend">
+    <div class="leg-row"><div class="leg-dot" style="background:#4ade80"></div>Residential Zone</div>
+    <div class="leg-row"><div class="leg-dot" style="background:#60a5fa"></div>Commercial Zone</div>
+    <div class="leg-row"><div class="leg-dot" style="background:#f97316"></div>Industrial Zone</div>
+    <div class="leg-row"><div class="leg-dot" style="background:#22c55e"></div>Green Zone</div>
+    <div class="leg-row"><div class="leg-dot" style="background:#a78bfa"></div>Infrastructure Zone</div>
+    <div style="border-top:1px solid rgba(255,255,255,0.07);margin:5px 0"></div>
+    <div class="leg-row"><div class="leg-line" style="background:#f97316"></div>Ring Road</div>
+    <div class="leg-row"><div class="leg-line" style="background:#a78bfa"></div>BRT Corridor</div>
+    <div class="leg-row"><div class="leg-line" style="background:#f472b6"></div>Metro Line</div>
+    <div style="border-top:1px solid rgba(255,255,255,0.07);margin:5px 0"></div>
+    <div class="leg-row">🏥 Hospital &nbsp; 🎓 School</div>
+    <div class="leg-row">🌳 Park &nbsp; 🏢 CBD &nbsp; 💡 Command</div>
+  </div>
+</div>
+</div>
+
+<!-- RESULTS POPUP -->
+<div class="result-popup" id="result-popup">
+  <h2>📊 City Plan Report <button class="close-btn" onclick="hideResults()">✕</button></h2>
+  <div class="feedback-banner" id="feedback-banner">⚠️ Budget feedback loop triggered — Planning Agent revised scope</div>
+  <div id="popup-body">Run the pipeline to see results</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const API = "http://127.0.0.1:5000";
+
+// ── MAP INIT ─────────────────────────────────
+const map = L.map("map", {zoomControl: false}).setView([20.5937, 78.9629], 5);
+L.control.zoom({position:"bottomright"}).addTo(map);
+
+// Use OpenStreetMap — clean base map
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", {
+  attribution:"UrbanPilot | CartoDB", maxZoom:18
+}).addTo(map);
+
+// ── STATE ────────────────────────────────────
+let cityLat = null, cityLng = null;
+let centerMarker = null;
+let lastResult = null;
+let lastRevisions = 0;
+
+const layers = {
+  zones:     L.layerGroup().addTo(map),
+  buildings: L.layerGroup().addTo(map),
+  roads:     L.layerGroup().addTo(map),
+};
+const layerVis = {zones:true, buildings:true, roads:true};
+
+// ── CLICK TO SET CITY CENTER ─────────────────
+map.on("click", e => {
+  if (document.getElementById("run-btn").disabled) return;
+
+  cityLat = parseFloat(e.latlng.lat.toFixed(6));
+  cityLng = parseFloat(e.latlng.lng.toFixed(6));
+
+  // Update display
+  document.getElementById("disp-lat").textContent = `Lat: ${cityLat}`;
+  document.getElementById("disp-lng").textContent = `Lng: ${cityLng}`;
+
+  // Place/move center marker
+  if (centerMarker) map.removeLayer(centerMarker);
+  centerMarker = L.marker([cityLat, cityLng], {
+    icon: L.divIcon({
+      html: `<div style="background:#7c3aed;width:14px;height:14px;border-radius:50%;border:3px solid #a78bfa;box-shadow:0 0 12px #7c3aed;"></div>`,
+      iconSize:[14,14], iconAnchor:[7,7], className:""
+    })
+  }).addTo(map).bindPopup(`<b>🏙️ City Center</b><br>Lat: ${cityLat}<br>Lng: ${cityLng}`);
+
+  map.setView([cityLat, cityLng], 11);
+  addLog(`📍 Location set: ${cityLat}, ${cityLng}`, "info");
+  document.getElementById("prog-lbl").textContent = "Location set — click Run!";
+});
+
+// ── LAYER TOGGLES ────────────────────────────
+function toggleLayer(name) {
+  layerVis[name] = !layerVis[name];
+  layerVis[name] ? map.addLayer(layers[name]) : map.removeLayer(layers[name]);
+  document.getElementById(`btn-${name}`).classList.toggle("on", layerVis[name]);
+}
+
+function clearCity() {
+  layers.zones.clearLayers();
+  layers.buildings.clearLayers();
+  layers.roads.clearLayers();
+  if(centerMarker) map.removeLayer(centerMarker);
+  centerMarker = null;
+  cityLat = null; cityLng = null;
+  document.getElementById("disp-lat").textContent = "Lat: —";
+  document.getElementById("disp-lng").textContent = "Lng: —";
+  document.getElementById("city-card").style.display = "none";
+  document.getElementById("legend").style.display = "none";
+  document.getElementById("step-overlay").style.display = "none";
+  setProgress(0, "Waiting for location click...");
+  resetAgents();
+  map.setView([20.5937, 78.9629], 5);
+  addLog("City cleared", "info");
+}
+
+// ── AGENTS ───────────────────────────────────
+const AGENTS = ["data","planning","traffic","environment","budget","decision"];
+
+function resetAgents() {
+  AGENTS.forEach(id => {
+    document.getElementById(`ar-${id}`).className = "agent-row";
+    document.getElementById(`ab-${id}`).className = "a-badge";
+    document.getElementById(`ab-${id}`).textContent = "WAIT";
+  });
+}
+
+function setAgent(id, state, sub="") {
+  const row = document.getElementById(`ar-${id}`);
+  const badge = document.getElementById(`ab-${id}`);
+  const subEl = document.getElementById(`as-${id}`);
+  row.className = `agent-row ${state}`;
+  if(sub) subEl.textContent = sub;
+  if(state==="active"){ badge.className="a-badge run"; badge.textContent="RUN"; }
+  else if(state==="done"){ badge.className="a-badge ok"; badge.textContent="✓"; }
+  else if(state==="revision"){ badge.className="a-badge rev"; badge.textContent="REV"; }
+  else { badge.className="a-badge"; badge.textContent="WAIT"; }
+}
+
+// ── PROGRESS ─────────────────────────────────
+function setProgress(pct, label) {
+  document.getElementById("prog-fill").style.width = pct + "%";
+  document.getElementById("prog-pct").textContent  = pct + "%";
+  document.getElementById("prog-lbl").textContent  = label;
+}
+
+// ── LOGS ─────────────────────────────────────
+function addLog(msg, type="") {
+  const el = document.createElement("div");
+  el.className = `log-line ${type}`;
+  el.textContent = `[${new Date().toLocaleTimeString("en",{hour12:false})}] ${msg}`;
+  document.getElementById("logs").prepend(el);
+}
+
+// ── STEP OVERLAY ─────────────────────────────
+function showStep(msg) {
+  const el = document.getElementById("step-overlay");
+  el.style.display = "block";
+  el.textContent = msg;
+}
+function hideStep() {
+  document.getElementById("step-overlay").style.display = "none";
+}
+
+// ── RENDER MAP STEP BY STEP ───────────────────
+async function renderCityAnimated(mapData) {
+  const delay = ms => new Promise(r => setTimeout(r, ms));
+
+  // Step 1: Zones
+  showStep("🗺️ Drawing zones...");
+  layers.zones.clearLayers();
+  for(const zone of (mapData.zones || [])) {
+    const circle = L.circle([zone.lat, zone.lng], {
+      radius:      zone.radius_km * 1000,
+      color:       zone.color,
+      fillColor:   zone.color,
+      fillOpacity: 0.14,
+      weight:      1.5,
+    }).bindPopup(`<b>${zone.type.toUpperCase()}</b><br>${zone.label}`);
+    layers.zones.addLayer(circle);
+    await delay(150);
+  }
+
+  // Step 2: Roads
+  showStep("🚦 Laying roads...");
+  layers.roads.clearLayers();
+  for(const road of (mapData.roads || [])) {
+    const line = L.polyline(road.path, {
+      color:   road.color,
+      weight:  road.weight,
+      opacity: 0.85,
+      dashArray: road.dash || ""
+    }).bindPopup(`<b>${road.name}</b>`);
+    layers.roads.addLayer(line);
+    await delay(100);
+  }
+
+  // Flyovers
+  for(const f of (mapData.flyovers || [])) {
+    layers.roads.addLayer(
+      L.circleMarker([f.lat, f.lng], {radius:7, color:"#fbbf24", fillColor:"#fbbf24", fillOpacity:0.9})
+       .bindPopup(`<b>🚧 ${f.name}</b>`)
+    );
+  }
+
+  // Metro stations
+  for(const s of (mapData.metro_stations || [])) {
+    layers.roads.addLayer(
+      L.circleMarker([s.lat, s.lng], {radius:5, color:"#f472b6", fillColor:"#f472b6", fillOpacity:0.9})
+       .bindPopup(`<b>🚇 ${s.name}</b>`)
+    );
+  }
+
+  // Step 3: Buildings
+  showStep("🏥 Placing buildings...");
+  layers.buildings.clearLayers();
+  for(const b of (mapData.buildings || [])) {
+    const icon = L.divIcon({
+      html:`<div style="font-size:18px;filter:drop-shadow(0 0 5px ${b.color}80)">${b.icon}</div>`,
+      iconSize:[22,22], iconAnchor:[11,11], className:""
+    });
+    layers.buildings.addLayer(
+      L.marker([b.lat, b.lng], {icon}).bindPopup(`<b>${b.name}</b><br>${b.details}`)
+    );
+    await delay(60);
+  }
+
+  hideStep();
+}
+
+// ── MAIN RUN ──────────────────────────────────
+async function run() {
+  if(!cityLat || !cityLng) {
+    alert("👆 Click on the map first to set your city location!");
+    return;
+  }
+
+  const pop  = parseInt(document.getElementById("inp-pop").value);
+  const bud  = parseInt(document.getElementById("inp-bud").value);
+  const area = parseInt(document.getElementById("inp-area").value);
+  const pri  = document.getElementById("inp-pri").value;
+
+  document.getElementById("run-btn").disabled = true;
+  document.getElementById("run-txt").textContent = "Building city...";
+  document.getElementById("status").textContent = "● BUILDING";
+  resetAgents();
+  setProgress(0, "Starting agents...");
+
+  addLog(`Starting city build: pop=${pop.toLocaleString()}, budget=₹${bud}Cr`, "info");
+  addLog(`Location: ${cityLat}, ${cityLng} (empty land)`, "info");
+
+  try {
+    const response = await fetch(`${API}/plan/stream`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({
+        population: pop, budget: bud, priority: pri,
+        area_type: "empty_land",
+        lat: cityLat, lng: cityLng,
+        area_sqkm: area
+      })
+    });
+
+    const reader  = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer    = "";
+
+    while(true) {
+      const {done, value} = await reader.read();
+      if(done) break;
+      buffer += decoder.decode(value, {stream:true});
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for(const line of lines) {
+        if(!line.startsWith("data: ")) continue;
+        try { await handleEvent(JSON.parse(line.slice(6))); } catch(e){}
+      }
+    }
+
+  } catch(err) {
+    addLog(`❌ Error: ${err.message}`, "err");
+    addLog("Make sure Flask is running: python app.py", "err");
+    resetAgents();
+    setProgress(0, "Error — check logs");
+    document.getElementById("status").textContent = "● ERROR";
+  }
+
+  document.getElementById("run-btn").disabled = false;
+  document.getElementById("run-txt").textContent = "Build City from Scratch";
+}
+
+// ── SSE EVENT HANDLER ────────────────────────
+async function handleEvent({type, payload}) {
+  const agentMap = {
+    data_analyst:"data", planning:"planning", traffic:"traffic",
+    environment:"environment", budget:"budget", decision:"decision"
+  };
+
+  switch(type) {
+    case "start":
+      addLog("Pipeline started", "info");
+      setProgress(5, "Pipeline starting...");
+      break;
+
+    case "memory":
+      addLog(`🧠 ${payload.message}`, "ok");
+      setProgress(8, "Memory loaded");
+      break;
+
+    case "tools":
+      addLog(`🔧 ${payload.message}`, "ok");
+      setProgress(12, "City stats calculated");
+      break;
+
+    case "agent_start": {
+      const id  = agentMap[payload.agent] || payload.agent;
+      const pct = 12 + (payload.step / 6) * 72;
+      setAgent(id, "active", `Running step ${payload.step}/6...`);
+      setProgress(Math.round(pct), payload.message);
+      showStep(`Agent ${payload.step}/6: ${id}...`);
+      addLog(`▶ Agent ${payload.step}/6: ${id}`, "info");
+      break;
+    }
+
+    case "agent_done": {
+      const id  = agentMap[payload.agent] || payload.agent;
+      const pct = 12 + (payload.step / 6) * 72;
+      const rlog = payload.output?.react_log || [];
+      setAgent(id, "done", rlog[rlog.length-1] || "Complete");
+      setProgress(Math.round(pct), `${id} complete`);
+      addLog(`✓ ${id} done`, "ok");
+      break;
+    }
+
+    case "feedback":
+      addLog(`⚠️ ${payload.message}`, "loop");
+      setAgent("planning", "revision", "Revising plan...");
+      setAgent("budget",   "revision", "Rechecking...");
+      setProgress(75, "Feedback loop: revising...");
+      lastRevisions++;
+      break;
+
+    case "feedback_done":
+      setAgent("planning", "done", "Revised ✓");
+      setAgent("budget",   "done", "Rechecked ✓");
+      addLog("✓ Revision complete", "ok");
+      break;
+
+    case "map_ready": {
+      setProgress(92, "Rendering city on map...");
+      addLog(`🗺️ Rendering ${payload.map_data?.buildings?.length || 0} buildings...`, "ok");
+      await renderCityAnimated(payload.map_data);
+
+      // Update city info card
+      const stats = payload.map_data?.stats || {};
+      document.getElementById("cs-pop").textContent   = stats.population?.toLocaleString() || "—";
+      document.getElementById("cs-area").textContent  = stats.area_sqkm + " sqkm";
+      document.getElementById("cs-bud").textContent   = `₹${stats.budget_crore}Cr`;
+      document.getElementById("cs-zones").textContent = stats.total_zones || "5";
+      document.getElementById("cs-bldg").textContent  = stats.total_buildings || "—";
+      document.getElementById("cs-sav").textContent   = `₹${stats.annual_savings}Cr`;
+      document.getElementById("city-card").style.display = "block";
+      document.getElementById("legend").style.display    = "block";
+      break;
+    }
+
+    case "complete":
+      setProgress(100, `✅ City built in ${payload.time_seconds}s!`);
+      addLog(`✅ Complete! ${payload.time_seconds}s | ${payload.revisions} revision(s)`, "ok");
+      document.getElementById("status").textContent = "● COMPLETE";
+      hideStep();
+
+      // Store result for popup
+      lastResult    = payload.final_report;
+      lastRevisions = payload.revisions || 0;
+      buildResultPopup(payload.final_report, payload);
+
+      // Zoom to city
+      map.setView([cityLat, cityLng], 12);
+      break;
+
+    case "error":
+      addLog(`❌ ${payload.message}`, "err");
+      setProgress(0, "Error");
+      hideStep();
+      document.getElementById("status").textContent = "● ERROR";
+      break;
+  }
+}
+
+// ── RESULTS POPUP ─────────────────────────────
+function buildResultPopup(fr, data) {
+  if(!fr) return;
+  const impact  = fr.impact || {};
+  const budget  = fr.budget || {};
+  const plan    = fr.city_plan || {};
+  const roadmap = fr.roadmap || {};
+  const t       = data.time_seconds;
+  const speedup = Math.round(180*24*3600/Math.max(t,1));
+
+  let html = "";
+
+  // Feedback banner
+  if(lastRevisions > 0) {
+    document.getElementById("feedback-banner").style.display = "block";
+  }
+
+  // KPIs
+  html += `<div class="r-kpis">`;
+  [["traffic","🚦 Traffic"],["aqi","🌿 AQI"],["green","🌳 Green"],
+   ["transport","🚌 Transport"],["housing","🏠 Housing"],["savings","💵 Savings/yr"]]
+  .forEach(([k,l]) => {
+    if(impact[k]) html += `<div class="r-kpi"><div class="r-kpi-l">${l}</div><div class="r-kpi-v">${impact[k]}</div></div>`;
+  });
+  html += `</div>`;
+
+  // Summary
+  if(fr.summary) html += `<div class="pitch" style="margin-bottom:12px">${fr.summary}</div>`;
+
+  // Complete city plan
+  if(plan && Object.keys(plan).length) {
+    html += `<div class="r-section"><h4>🏙️ COMPLETE CITY BUILD PLAN</h4>`;
+    const icons = {HOUSING:"🏠",TRANSPORT:"🚦",HEALTH:"🏥",EDUCATION:"🎓",
+      COMMERCIAL:"🏢",INDUSTRIAL:"🏭",GREEN:"🌳",SAFETY:"🚨",UTILITIES:"⚡",SMART_CITY:"💡"};
+    Object.entries(plan).forEach(([k,v]) => {
+      if(v && v.length) {
+        html += `<div style="font-size:10px;color:#a78bfa;margin-top:6px;">${icons[k]||"•"} ${k}</div>`;
+        (Array.isArray(v)?v:[v]).slice(0,3).forEach(i => html += `<div class="r-item">${i}</div>`);
+      }
+    });
+    html += `</div>`;
+  }
+
+  // Top 5 actions
+  if(fr.key_actions?.length) {
+    html += `<div class="r-section"><h4>⚡ TOP 5 ACTIONS</h4>`;
+    fr.key_actions.forEach((a,i) => html += `<div class="r-item"><b>#${i+1}</b> ${a}</div>`);
+    html += `</div>`;
+  }
+
+  // Roadmap
+  html += `<div class="r-section"><h4>🗺️ 36-MONTH ROADMAP</h4>`;
+  [["month_0_6","Month 0–6"],["month_6_18","Month 6–18"],["month_18_36","Month 18–36"]].forEach(([k,l])=>{
+    const items = roadmap[k] || [];
+    if(items.length) {
+      html += `<div style="font-size:10px;color:#fbbf24;margin-top:6px;">● ${l}</div>`;
+      items.forEach(m => html += `<div class="r-item">${m}</div>`);
+    }
+  });
+  html += `</div>`;
+
+  // Budget
+  html += `<div class="r-section"><h4>💰 BUDGET</h4>
+    <div class="r-item">Allocated: ₹${budget.allocated||"?"}Cr</div>
+    <div class="r-item">ROI: ${budget.roi||"2.8x"}</div>
+    <div class="r-item">Annual savings: ₹${budget.annual_savings||"?"}Cr/year</div>
+    <div class="r-item">Funding: SCM 47% + State 30% + PPP 23%</div>
+  </div>`;
+
+  // VS Manual
+  html += `<div class="r-section"><h4>⚡ URBANPILOT VS MANUAL</h4>
+    <div class="r-item">Time: Manual 6–18 months → UrbanPilot ${t}s</div>
+    <div class="r-item">Speedup: ${speedup.toLocaleString()}× faster</div>
+    <div class="r-item">Coverage: Manual 6 domains → UrbanPilot 10 domains</div>
+    <div class="r-item">Memory: Manual none → RAG active</div>
+  </div>`;
+
+  // Pitch
+  if(fr.pitch) html += `<div class="pitch">"${fr.pitch}"</div>`;
+
+  document.getElementById("popup-body").innerHTML = html;
+}
+
+function showResults() {
+  if(!lastResult) { alert("Run the pipeline first!"); return; }
+  document.getElementById("result-popup").style.display = "block";
+}
+function hideResults() {
+  document.getElementById("result-popup").style.display = "none";
+}
+
+// ── INIT ─────────────────────────────────────
+addLog("UrbanPilot ready — click any empty land on the map", "info");
+addLog("Zoom in to find undeveloped land, then click to set city center", "info");
+</script>
+</body>
+</html>
